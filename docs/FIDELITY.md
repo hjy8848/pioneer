@@ -10,6 +10,22 @@
 
 每一步完成后，Codex 都要更新本表。
 
+## EvoSyn Retail 闭环
+
+`scripts/evosyn.py` 单独实现论文的 Designer、Planner、成功轨迹导出、SFT 后诊断和 Reflector。入口复用 τ² Retail、Initializer 和 Verifier。第一版的初始因子是任务结果、写操作数和任务类型。新增因子用实际工具序列、读写次数、任务结果和 E5 规则等可观测字段表达。它们是本仓库的 Retail 实现选择。 [INDEPENDENT] [EvoSyn §4](https://arxiv.org/html/2610.12593v1#S4)
+
+运行示例（`--trainer` 放在最后，命令和诊断集路径换为本次实验的输入）：
+
+```bash
+python scripts/evosyn.py --config configs/retail_evosyn.yaml \
+  --out data/runs/evosyn-retail --diagnostic data/runs/retail-diagnostic.jsonl \
+  --rounds 2 --trainer python /path/to/train_and_serve.py
+```
+
+- 诊断集使用预先留出的已验证候选 ledger 记录，带 `task`、`meta` 和 E4/E8 证据。诊断用户加入生成排除名单，正式评测题继续独立保留。合成端点沿用 `LITELLM_API_BASE` 和 `LITELLM_API_KEY`。
+- trainer 收到 `--dataset <round/sft.jsonl>` 和 `--out <round>`。数据逐行提供 `messages` 和 OpenAI 格式的 `tools`。trainer 将该轮 checkpoint 启成可用端点，在输出目录写 `learner.json`，至少包含 `model` 和 `api_base`。诊断客户端从 `EVOSYN_LEARNER_API_KEY` 读取凭据。
+- 每轮留存出题状态、方向与预算、蓝图、候选证据、诊断和下一轮修改。训练数据随轮次累积。入库任务的 E8 轨迹通过原生回放、参考写操作和目标因子核对后进入 SFT。
+
 ## 合成流水线
 
 | 组件 | 博客原文 / 依据 | 本复现的做法 | 标注 |

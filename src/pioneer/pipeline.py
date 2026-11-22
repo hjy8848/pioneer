@@ -21,13 +21,16 @@ FATAL = {"RateLimitError", "AuthenticationError", "APIConnectionError", "Interna
 
 def run_rounds(scenario, candidate_id, *, knowledge, params, verifier_cfg, seed_instances, append,
                ledger_factory, pool_size=20, rounds=5, start_round=0, parent=None,
-               previous=None, diagnosis=None, atomic_action=None, archive=None):
+               previous=None, diagnosis=None, atomic_action=None, archive=None, blueprint=None,
+               holdout_path=None):
     """Run up to ``rounds`` attempts. Returns (accepted_record | None, previous, diagnosis).
 
     ``archive(name, data)``, when given, receives each round's full Initializer conversation and
     the cache keys of every model call of the round (grounding, Verifier agent, E8 participants).
     """
     seen = set(seed_instances)
+    verifier_holdout = ({"holdout": json.loads(holdout_path.read_text(encoding="utf-8"))}
+                        if holdout_path is not None else {})
 
     def keep(round_no, initializer, client):
         if archive:
@@ -46,16 +49,18 @@ def run_rounds(scenario, candidate_id, *, knowledge, params, verifier_cfg, seed_
             break
         last_inputs = inputs
         client = LiteLLMClient(**params)
-        initializer = InitializerAgent(client, knowledge, HOLDOUT_DIR / "users.json")
+        initializer = InitializerAgent(client, knowledge, holdout_path or HOLDOUT_DIR / "users.json")
         generation = None
         print(f"{candidate_id} round={round_no} generating", flush=True)
         try:
+            grounding_context = {"blueprint": blueprint} if blueprint is not None else {}
             task, meta = initializer.run(scenario, candidate_id, previous=previous, diagnosis=diagnosis,
-                seen_instance=seen, ledger=ledger_factory(), pool_size=pool_size, parent=parent)
+                seen_instance=seen, ledger=ledger_factory(), pool_size=pool_size, parent=parent,
+                **grounding_context)
             generation = dict(client.usage)
             meta.repair_rounds = round_no
             report = verify(task, meta, knowledge, llm=client, seen_instance=seen,
-                            trials=verifier_cfg["e2e_trials"], seed=params["seed"])
+                            trials=verifier_cfg["e2e_trials"], seed=params["seed"], **verifier_holdout)
             record = dict(candidate_id=candidate_id, atomic_action=atomic_action, round=round_no, passed=report.passed,
                 scenario=scenario.model_dump(mode="json"), task=task.model_dump(mode="json"),
                 meta=meta.model_dump(mode="json"), report=report.model_dump(mode="json"),

@@ -100,11 +100,13 @@ meta.argument_bindings (or read_steps arguments); never put them in actual actio
 
 # [INDEPENDENT] Appended only for depth > 0, so depth-0 prompts (and their cached
 # responses) are unchanged. Domain-agnostic: formats and obligations only.
-DEEPER = """
+PARENT_CONTEXT = """
 Deeper scenarios (payload.scenario.depth > 0). payload.parent is the verified task this
 scenario makes harder; payload.scenario.stressors says how, the last entry being the new one.
 Keep the parent's user and entities unless the stressor needs others, and keep every
 requirement the parent already meets (READ provenance, refusal or ambiguity evidence).
+"""
+REFERENCE_CONTRACT = """
 Reference actions follow scenario.expected_outcome: complete = every intent, in order;
 refuse = no actions at all; partial = only the part the rules permit; when scenario.conditions
 is set, only the branch the data selects. The depth-zero rule 'exactly the requested tool once'
@@ -123,10 +125,14 @@ Comparison goals: a read expression may carry pick={min:field} or pick={max:fiel
 where=[] when there is no filter, to select the single record with the extreme numeric
 value. Ties are rejected, so choose entities where the extreme is unique.
 """
+DEEPER = PARENT_CONTEXT.rstrip("\n") + REFERENCE_CONTRACT
 
 
-def build_system(metadata, depth=0):
+def build_system(metadata, depth=0, blueprint=None):
     text = SYSTEM.replace("{domain}", metadata["domain"])
+    if blueprint is not None:
+        return (text + "\n[INDEPENDENT] Ground payload.blueprint and its targeted interaction factors. "
+                "Use the scenario contract below." + REFERENCE_CONTRACT)
     return text + DEEPER if depth else text
 
 
@@ -166,7 +172,7 @@ class InitializerAgent:
                     used_entities_for_this_action=sorted(e for a, e in ledger.pairs if a == key))
 
     def run(self, scenario, candidate_id, *, previous=None, diagnosis=None, seen_instance=(), max_turns=20,
-            ledger=None, pool_size=20, seed=0, parent=None):
+            ledger=None, pool_size=20, seed=0, parent=None, blueprint=None):
         summary = [{k:r[k] for k in ("rule_id", "tools", "text", "check")} for r in self.knowledge["rules"]]
         metadata = self.toolbox.metadata
         payload = dict(scenario=scenario.model_dump(mode="json"), candidate_id=candidate_id,
@@ -176,12 +182,14 @@ class InitializerAgent:
         key = scenario_key(scenario)
         if parent is not None:  # key added only when present: depth-0 payloads stay identical
             payload["parent"] = parent
+        if blueprint is not None:
+            payload["blueprint"] = blueprint
         if ledger is not None:
             if scenario.depth == 0:
                 payload["candidate_pool"], payload["reuse_limits"] = self._pool(scenario, candidate_id, ledger, pool_size, seed)
             else:  # deeper tasks extend their parent's entities, so there is no fresh-entity pool
                 payload["reuse_limits"] = self._limits(ledger, key)
-        messages = [dict(role="system", content=build_system(metadata, scenario.depth)),
+        messages = [dict(role="system", content=build_system(metadata, scenario.depth, blueprint)),
                     dict(role="user", content=json.dumps(payload))]
         self.trace, self.submissions, self.queried = [], [], False
         self.messages = messages  # the full conversation, kept for the run archive

@@ -1,0 +1,28 @@
+# [INDEPENDENT] Retail bootstrap factors measurable from verified τ² trajectories.
+base_config: configs/retail_qwen36_local.yaml
+planner_turns: 12
+state:
+  factors:
+    outcome:
+      description: The verified outcome of the task.
+      values:
+        complete: [[outcome, eq, complete]]
+        partial: [[outcome, eq, partial]]
+        refuse: [[outcome, eq, refuse]]
+        inform: [[outcome, eq, inform]]
+        transfer: [[outcome, eq, transfer]]
+    write_complexity:
+      description: Number of successful write calls in the dialogue.
+      values:
+        no_write: [[write_count, eq, 0]]
+        single_write: [[write_count, eq, 1]]
+        multiple_writes: [[write_count, gte, 2]]
+    task_family:
+      description: Write tools used to realize the requested Retail operation.
+      values:
+        cancellation: [[write_tools, contains, cancel_pending_order]]
+        return: [[write_tools, contains, return_delivered_order_items]]
+        modification: [[write_tools, contains, modify_pending_order_items]]
+  allocations:
+    - target: {}
+      budget: 6
